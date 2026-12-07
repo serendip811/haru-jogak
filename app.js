@@ -5,7 +5,7 @@
   const P = window.Puzzle;
   const { W, H, LABELS, WEEKDAYS } = P;
   // 대표 이미지의 나무 조각 색에 맞춘 팔레트
-  const COLORS = ['#87956a', '#d3613b', '#7f93b5', '#b195b0', '#e9a93a', '#9dbcc8', '#ee9a78', '#5f7a55', '#47557f', '#a8744c'];
+  const COLORS = ['#87956a', '#d3613b', '#7f93b5', '#b195b0', '#e9a93a', '#9dbcc8', '#ee9a78', '#5f7a55', '#47557f', '#3f8f8a'];
   const MAX_HINTS = 3;
   const STORE = 'haru-jogak:v1:';
   const DRAG_START_PX = 6;
@@ -256,10 +256,12 @@
 
   // ── 그리기 ──────────────────────────────────────────────────────────────
 
-  function previewSvg(shape, color, u = PREVIEW_UNIT) {
-    const [w, h] = sizeOf(shape);
-    const rects = shape.map(([x, y]) => `<rect x="${x * u}" y="${y * u}" width="${u - 1}" height="${u - 1}" rx="2" fill="${color}"/>`).join('');
-    return `<svg width="${w * u}" height="${h * u}" viewBox="0 0 ${w * u} ${h * u}" aria-hidden="true">${rects}</svg>`;
+  // 조각 그림. unit 을 주면 그 크기(px)로, 안 주면 CSS 의 --u(칸 한 변)를 따른다.
+  function previewSvg(shape, color, unit) {
+    const k = PREVIEW_UNIT, [w, h] = sizeOf(shape);
+    const rects = shape.map(([x, y]) => `<rect x="${x * k}" y="${y * k}" width="${k - 1}" height="${k - 1}" rx="2" fill="${color}"/>`).join('');
+    const size = unit ? `width="${w * unit}" height="${h * unit}"` : `style="width:calc(${w} * var(--u));height:calc(${h} * var(--u))"`;
+    return `<svg ${size} viewBox="0 0 ${w * k} ${h * k}" aria-hidden="true">${rects}</svg>`;
   }
 
   // 미리보기 칸: 놓을 수 있으면 그 칸들, 아니면 판 안에 걸치는 칸만 표시.
@@ -316,7 +318,25 @@
     $('rotate').disabled = $('flip').disabled = !canEdit();
     $('remove').disabled = !canEdit() || !S.pieces[selected].pos;
     $('share').disabled = !S.ended;
+    placeFloat();
     tick();
+  }
+
+  // 회전·뒤집기·빼기 단추를 고른 조각 바로 위(자리가 없으면 아래)에 띄운다.
+  function placeFloat() {
+    const box = $('float'), show = canEdit() && !(drag && drag.active);
+    box.hidden = !show;
+    if (!show) return;
+    const p = S.pieces[selected];
+    $('remove').hidden = !p.pos;
+    const rects = (p.pos ? idsOf(p).map(j => cellEls[j]) : [pieceEls[selected].querySelector('svg')]).map(el => el.getBoundingClientRect());
+    const left = Math.min(...rects.map(r => r.left)), right = Math.max(...rects.map(r => r.right));
+    const top = Math.min(...rects.map(r => r.top)), bottom = Math.max(...rects.map(r => r.bottom));
+    const w = box.offsetWidth, h = box.offsetHeight, gap = 8;
+    const x = Math.max(4, Math.min(document.documentElement.clientWidth - w - 4, (left + right) / 2 - w / 2));
+    const y = top - h - gap >= 4 ? top - h - gap : bottom + gap;
+    box.style.left = `${x + window.scrollX}px`;
+    box.style.top = `${y + window.scrollY}px`;
   }
 
   // 고른 조각이 될 수 있는 모든 모양을 펼쳐 보여 준다. 누르면 그 모양이 된다.
@@ -433,7 +453,7 @@
     return c ? +c.dataset.j : -1;
   };
   const justDragged = () => swallowClick || Date.now() - lastDragEnd < 350;
-  const SELECT_TIP = '한 번 더 누르면 회전, 길게 누르면 뒤집기. 아래에서 모양을 바로 고를 수도 있어요.';
+  const SELECT_TIP = '옆에 뜬 단추나 한 번 더 누르기로 회전, 길게 누르면 뒤집기.';
   // 칸을 눌러 놓을 때는 조각의 맨 윗줄 왼쪽 칸이 그 칸에 온다.
   const anchored = (i, j) => {
     const [a, b] = S.pieces[i].shape[0];
@@ -526,7 +546,8 @@
         render();
       });
 
-      $('tray').append(b);
+      // 앞의 다섯 개는 왼쪽(좁은 화면에서는 윗줄), 나머지는 오른쪽 더미에 놓는다.
+      $(i < P.BASE.length / 2 ? 'pile-l' : 'pile-r').append(b);
       pieceEls.push(b);
     });
   }
@@ -550,21 +571,24 @@
     if (b && canEdit()) reshape(P.VARIANTS[selected][+b.dataset.k]);
   });
   // 길게 누르기가 브라우저 메뉴를 띄우지 않게 한다.
-  for (const id of ['board', 'tray']) $(id).addEventListener('contextmenu', e => e.preventDefault());
+  document.querySelector('.stage').addEventListener('contextmenu', e => e.preventDefault());
   // 새로 누르기 시작하면 '다음 click 무시' 표시를 지운다.
   document.addEventListener('pointerdown', () => { swallowClick = false; }, true);
   // 판·조각·버튼 바깥을 누르면 선택을 푼다.
   document.addEventListener('click', e => {
-    if (selected < 0 || justDragged() || e.target.closest('#board,#tray,#variants,.controls,header')) return;
+    if (selected < 0 || justDragged() || e.target.closest('#board,.piece,#variants,#float,.controls,header,dialog')) return;
     selected = -1;
     hover = null;
     setMsg('');
     render();
   });
+  $('help-open').onclick = () => $('help').showModal();
+  // 창 바깥(어두운 부분)을 눌러도 닫힌다.
+  $('help').addEventListener('click', e => { if (e.target === $('help')) $('help').close(); });
   $('date').onchange = () => { if (!start($('date').value)) $('date').value = S.date; };
 
   document.addEventListener('keydown', e => {
-    if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey || $('help').open) return;
     swallowClick = false;
     const k = e.key.toLowerCase();
     if (k === 'r') transform(P.rot);
@@ -582,6 +606,8 @@
     else if (S.elapsed > 0 && !S.ended) startTimer();
   });
   window.addEventListener('pagehide', suspend);
+
+  window.addEventListener('resize', () => { if (S) placeFloat(); });
 
   buildBoard();
   buildTray();
