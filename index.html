@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>하루조각</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>하루조각</h1>
+      <small>매일 맞추는 달력 퍼즐</small>
+    </div>
+    <input id="date" type="date" aria-label="날짜 고르기">
+  </header>
+
+  <h2 id="heading"></h2>
+  <small>오늘의 월 · 일 · 요일만 남겨보세요.</small>
+
+  <div class="stats">
+    <span id="progress"></span>
+    <span id="time">00:00</span>
+    <span id="hints"></span>
+  </div>
+
+  <div id="board" aria-label="달력 판"></div>
+  <div id="tray" class="tray"></div>
+
+  <div class="controls">
+    <button id="rotate">↻ 회전</button>
+    <button id="flip">⇆ 뒤집기</button>
+    <button id="remove">빼기</button>
+    <button id="hint" class="primary">힌트 (3)</button>
+  </div>
+
+  <p id="msg" aria-live="polite"></p>
+
+  <div class="controls">
+    <button id="reset">다시 시작</button>
+    <button id="answer">정답 보기</button>
+    <button id="share">결과 복사</button>
+  </div>
+
+  <footer>
+    조각을 끌어다 판에 놓거나, 조각을 고른 뒤 판의 칸을 누르세요. 판에 놓인 조각도 끌어서 옮길 수 있고, 판 밖에 놓으면 빠집니다.
+    노란 날짜 칸은 비워야 합니다. 힌트 조각(•)은 고정됩니다.<br>
+    단축키: R 회전 · F 뒤집기 · Backspace 빼기 · Esc 선택 해제. 진행 상태는 날짜별로 이 브라우저에 저장됩니다.
+  </footer>
+</main>
+<script src="puzzle.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
