@@ -4,11 +4,15 @@
 
   const P = window.Puzzle;
   const { W, H, LABELS, WEEKDAYS } = P;
-  const COLORS = ['#55796b', '#b27b51', '#7586a9', '#a66572', '#80765b', '#6f8b9c', '#9c775d', '#66846a', '#8e79a2', '#536477'];
+  // 대표 이미지의 나무 조각 색에 맞춘 팔레트
+  const COLORS = ['#87956a', '#d3613b', '#7f93b5', '#b195b0', '#e9a93a', '#9dbcc8', '#ee9a78', '#5f7a55', '#47557f', '#a8744c'];
   const MAX_HINTS = 3;
   const STORE = 'haru-jogak:v1:';
   const DRAG_START_PX = 6;
   const PREVIEW_UNIT = 13;
+  const VARIANT_UNIT = 9;
+  const LONG_PRESS_MS = 450;
+  const REFIT_MAX_DIST = 2.5; // 돌린 조각을 옮겨 놓을 때 허용하는 거리(칸)
 
   const $ = id => document.getElementById(id);
   const cellEls = [], pieceEls = [];
@@ -19,6 +23,9 @@
   let drag = null;         // 끌기 진행 상태
   let hover = null;        // 판 위 미리보기 위치 {i, x, y}
   let lastDragEnd = 0;     // 끌기 직후 따라오는 click 을 무시하기 위한 시각
+  let swallowClick = false; // 길게 누르기 뒤 손을 뗄 때 오는 click 을 무시한다
+  let pressTimer = 0;
+  let variantsFor = -2;    // 모양 고르기 줄이 지금 보여 주는 조각 번호
 
   // ── 상태 ────────────────────────────────────────────────────────────────
 
@@ -148,19 +155,38 @@
 
   const canEdit = () => selected >= 0 && !S.ended && !S.pieces[selected].locked;
 
-  function transform(fn) {
+  const sizeOf = shape => [Math.max(...shape.map(c => c[0])) + 1, Math.max(...shape.map(c => c[1])) + 1];
+
+  // 모양이 바뀐 조각 i 가 들어갈 수 있는 자리 중, 원래 있던 곳(중심 기준)에서 가장 가까운 곳.
+  function nearestFit(i, oldShape, oldPos) {
+    const [ow, oh] = sizeOf(oldShape), [nw, nh] = sizeOf(S.pieces[i].shape);
+    const cx = oldPos.x + (ow - 1) / 2, cy = oldPos.y + (oh - 1) / 2;
+    let best = null, bestDist = REFIT_MAX_DIST;
+    for (let y = 0; y <= H - nh; y++) for (let x = 0; x <= W - nw; x++) {
+      const dist = Math.hypot(x + (nw - 1) / 2 - cx, y + (nh - 1) / 2 - cy);
+      if (dist < bestDist && fit(i, x, y)) { best = { x, y }; bestDist = dist; }
+    }
+    return best;
+  }
+
+  // 고른 조각의 모양을 바꾼다(회전·뒤집기·모양 직접 고르기 공통).
+  function reshape(next) {
     if (!canEdit()) return;
-    const p = S.pieces[selected];
-    startTimer();
-    p.shape = fn(p.shape);
+    const i = selected, p = S.pieces[i], oldShape = p.shape;
     hover = null;
-    // 판에 놓인 조각은 제자리에서 돌린다. 안 맞으면 트레이로 돌려보낸다.
-    if (p.pos && !fit(selected, p.pos.x, p.pos.y)) {
-      p.pos = null;
-      setMsg('돌린 모양이 그 자리에 맞지 않아 조각을 뺐어요. 다시 놓아 주세요.');
-    } else setMsg('');
+    if (P.shapeKey(next) === P.shapeKey(oldShape)) { render(); return; }
+    startTimer();
+    p.shape = next;
+    let text = '';
+    // 판에 놓인 조각은 제자리에서 바꾸고, 안 맞으면 가까운 자리로 옮긴다. 그것도 없으면 뺀다.
+    if (p.pos && !fit(i, p.pos.x, p.pos.y)) {
+      p.pos = nearestFit(i, oldShape, p.pos);
+      text = p.pos ? '그 자리에는 맞지 않아 가까운 칸으로 옮겼어요.' : '바꾼 모양이 들어갈 자리가 가까이에 없어 조각을 뺐어요.';
+    }
+    setMsg(text);
     commit();
   }
+  const transform = fn => { if (canEdit()) reshape(fn(S.pieces[selected].shape)); };
 
   function removeSelected() {
     if (!canEdit() || !S.pieces[selected].pos) return;
@@ -230,9 +256,8 @@
 
   // ── 그리기 ──────────────────────────────────────────────────────────────
 
-  function previewSvg(shape, color) {
-    const u = PREVIEW_UNIT;
-    const w = Math.max(...shape.map(c => c[0])) + 1, h = Math.max(...shape.map(c => c[1])) + 1;
+  function previewSvg(shape, color, u = PREVIEW_UNIT) {
+    const [w, h] = sizeOf(shape);
     const rects = shape.map(([x, y]) => `<rect x="${x * u}" y="${y * u}" width="${u - 1}" height="${u - 1}" rx="2" fill="${color}"/>`).join('');
     return `<svg width="${w * u}" height="${h * u}" viewBox="0 0 ${w * u} ${h * u}" aria-hidden="true">${rects}</svg>`;
   }
@@ -280,6 +305,8 @@
       b.setAttribute('aria-pressed', String(selected === i));
     });
 
+    renderVariants();
+
     const placed = S.pieces.filter(p => p.pos).length;
     $('progress').textContent = `${placed}/${S.pieces.length} 조각`;
     $('hints').textContent = `힌트 ${S.hints}/${MAX_HINTS}`;
@@ -290,6 +317,25 @@
     $('remove').disabled = !canEdit() || !S.pieces[selected].pos;
     $('share').disabled = !S.ended;
     tick();
+  }
+
+  // 고른 조각이 될 수 있는 모든 모양을 펼쳐 보여 준다. 누르면 그 모양이 된다.
+  function renderVariants() {
+    const box = $('variants'), i = canEdit() ? selected : -1;
+    // 같은 조각이면 단추를 새로 만들지 않고 표시만 바꾼다(누르는 중인 단추가 사라지지 않게).
+    if (i !== variantsFor || !box.childElementCount) {
+      variantsFor = i;
+      box.innerHTML = i < 0
+        ? '<span>조각을 고르면 가능한 모양이 여기에 나옵니다.</span>'
+        : P.VARIANTS[i].map((s, k) => `<button type="button" data-k="${k}" aria-label="모양 ${k + 1}">${previewSvg(s, COLORS[i], VARIANT_UNIT)}</button>`).join('');
+    }
+    if (i < 0) return;
+    const cur = P.shapeKey(S.pieces[i].shape);
+    [...box.children].forEach((b, k) => {
+      const on = P.shapeKey(P.VARIANTS[i][k]) === cur;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
   }
 
   function tick() { $('time').textContent = fmt(elapsedNow()); }
@@ -307,9 +353,19 @@
   function armDrag(e, i, grab) {
     if (drag || S.ended || S.pieces[i].locked || e.button > 0) return;
     drag = { i, grab, id: e.pointerId, x0: e.clientX, y0: e.clientY, touch: e.pointerType === 'touch', active: false, ghost: null };
+    // 움직이지 않고 길게 누르면 뒤집는다.
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => {
+      if (!drag || drag.active || drag.i !== i) return;
+      drag = null;
+      swallowClick = true;
+      selected = i;
+      transform(P.flip);
+    }, LONG_PRESS_MS);
   }
 
   function activateDrag() {
+    clearTimeout(pressTimer);
     const geo = boardGeo(), ghost = document.createElement('div');
     ghost.className = 'ghost';
     for (const [a, b] of S.pieces[drag.i].shape) {
@@ -341,6 +397,7 @@
   function endDrag(drop) {
     const d = drag;
     drag = null;
+    clearTimeout(pressTimer);
     if (!d || !d.active) return;
     d.ghost.remove();
     document.body.classList.remove('dragging');
@@ -375,7 +432,8 @@
     const c = e.target.closest ? e.target.closest('.cell') : null;
     return c ? +c.dataset.j : -1;
   };
-  const justDragged = () => Date.now() - lastDragEnd < 350;
+  const justDragged = () => swallowClick || Date.now() - lastDragEnd < 350;
+  const SELECT_TIP = '한 번 더 누르면 회전, 길게 누르면 뒤집기. 아래에서 모양을 바로 고를 수도 있어요.';
   // 칸을 눌러 놓을 때는 조각의 맨 윗줄 왼쪽 칸이 그 칸에 온다.
   const anchored = (i, j) => {
     const [a, b] = S.pieces[i].shape[0];
@@ -406,9 +464,11 @@
       const i = occupancy(-1)[j];
       if (i >= 0) {
         if (S.pieces[i].locked) { setMsg('힌트로 고정된 조각이에요.'); return; }
-        selected = selected === i ? -1 : i;
+        // 이미 고른 조각을 다시 누르면 회전한다.
+        if (selected === i) { transform(P.rot); return; }
+        selected = i;
         hover = null;
-        setMsg(selected === i ? '회전·뒤집기·빼기를 하거나, 끌어서 옮기세요.' : '');
+        setMsg(SELECT_TIP);
         render();
         return;
       }
@@ -459,9 +519,10 @@
 
       b.addEventListener('click', () => {
         if (justDragged() || S.ended) return;
-        selected = selected === i ? -1 : i;
+        if (selected === i) { transform(P.rot); return; }
+        selected = i;
         hover = null;
-        setMsg(selected !== i ? '' : S.pieces[i].pos ? '판에 놓인 조각이에요. 돌리거나 빼거나, 다른 칸을 눌러 옮길 수 있어요.' : '판의 칸을 누르면 조각의 맨 윗줄 왼쪽 칸이 그 자리에 놓입니다.');
+        setMsg(SELECT_TIP);
         render();
       });
 
@@ -484,10 +545,27 @@
   $('answer').onclick = reveal;
   $('reset').onclick = reset;
   $('share').onclick = share;
+  $('variants').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (b && canEdit()) reshape(P.VARIANTS[selected][+b.dataset.k]);
+  });
+  // 길게 누르기가 브라우저 메뉴를 띄우지 않게 한다.
+  for (const id of ['board', 'tray']) $(id).addEventListener('contextmenu', e => e.preventDefault());
+  // 새로 누르기 시작하면 '다음 click 무시' 표시를 지운다.
+  document.addEventListener('pointerdown', () => { swallowClick = false; }, true);
+  // 판·조각·버튼 바깥을 누르면 선택을 푼다.
+  document.addEventListener('click', e => {
+    if (selected < 0 || justDragged() || e.target.closest('#board,#tray,#variants,.controls,header')) return;
+    selected = -1;
+    hover = null;
+    setMsg('');
+    render();
+  });
   $('date').onchange = () => { if (!start($('date').value)) $('date').value = S.date; };
 
   document.addEventListener('keydown', e => {
     if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+    swallowClick = false;
     const k = e.key.toLowerCase();
     if (k === 'r') transform(P.rot);
     else if (k === 'f') transform(P.flip);

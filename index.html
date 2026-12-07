@@ -4,14 +4,29 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>하루조각</title>
+<meta name="description" content="매일 새로운 날짜, 매일 새로운 퍼즐. 조각 10개로 오늘의 월·일·요일만 남기는 달력 퍼즐.">
+<meta name="theme-color" content="#fdf3e3">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="하루조각">
+<meta property="og:description" content="매일 새로운 날짜, 매일 새로운 퍼즐.">
+<meta property="og:url" content="https://serendip811.github.io/haru-jogak/">
+<meta property="og:image" content="https://serendip811.github.io/haru-jogak/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="751">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
   <header>
-    <div>
-      <h1>하루조각</h1>
-      <small>매일 맞추는 달력 퍼즐</small>
+    <div class="brand">
+      <img src="apple-touch-icon.png" alt="" width="46" height="46">
+      <div>
+        <h1>하루조각</h1>
+        <small>매일 새로운 날짜, 매일 새로운 퍼즐</small>
+      </div>
     </div>
     <input id="date" type="date" aria-label="날짜 고르기">
   </header>
@@ -27,6 +42,7 @@
 
   <div id="board" aria-label="달력 판"></div>
   <div id="tray" class="tray"></div>
+  <div id="variants" aria-label="고른 조각의 모양 고르기"></div>
 
   <div class="controls">
     <button id="rotate">↻ 회전</button>
@@ -45,6 +61,7 @@
 
   <footer>
     조각을 끌어다 판에 놓거나, 조각을 고른 뒤 판의 칸을 누르세요. 판에 놓인 조각도 끌어서 옮길 수 있고, 판 밖에 놓으면 빠집니다.
+    고른 조각은 한 번 더 누르면 회전, 길게 누르면 뒤집힙니다. 조각 아래 줄에서 원하는 모양을 바로 고를 수도 있습니다.
     노란 날짜 칸은 비워야 합니다. 힌트 조각(•)은 고정됩니다.<br>
     단축키: R 회전 · F 뒤집기 · Backspace 빼기 · Esc 선택 해제. 진행 상태는 날짜별로 이 브라우저에 저장됩니다.
   </footer>
